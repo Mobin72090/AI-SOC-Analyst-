@@ -2,33 +2,30 @@ import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { Bell, UserCircle, BrainCircuit, ShieldAlert, Command } from 'lucide-react';
+import { useLiveTelemetry } from '../context/useLiveTelemetry';
 
 export default function Topbar({ demoMode }) {
   const location = useLocation();
-  const [criticalCount, setCriticalCount] = useState(3);
-  const [geminiConnected, setGeminiConnected] = useState(true);
+  const { alerts: liveAlerts, wsConnected, connectionLost } = useLiveTelemetry();
+  const [geminiConnected, setGeminiConnected] = useState(null);
 
   useEffect(() => {
-    const fetchHeaderData = async () => {
+    let active = true;
+    const fetchHealth = async () => {
       try {
-        const [alertsRes, healthRes] = await Promise.all([
-          axios.get('/api/alerts').catch(() => ({ data: [] })),
-          axios.get('/api/health').catch(() => ({ data: {} }))
-        ]);
-
-        const alerts = alertsRes.data || [];
-        const crit = alerts.filter(a => (a.severity || '').toLowerCase() === 'critical').length;
-        setCriticalCount(crit > 0 ? crit : 3);
-
-        if (healthRes.data && healthRes.data.gemini_connected !== undefined) {
+        const healthRes = await axios.get('/api/health').catch(() => ({ data: {} }));
+        if (active && healthRes.data && healthRes.data.gemini_connected !== undefined) {
           setGeminiConnected(healthRes.data.gemini_connected);
         }
       } catch (err) {
-        console.error("Header data fetch error:", err);
+        console.error("Header health fetch error:", err);
       }
     };
-    fetchHeaderData();
+    fetchHealth();
+    return () => { active = false; };
   }, []);
+
+  const criticalCount = (liveAlerts || []).filter(a => (a.severity || '').toLowerCase() === 'critical').length;
 
   const getPageTitle = (path) => {
     if (path.startsWith('/dashboard')) return 'SOC Command Center';
@@ -65,11 +62,13 @@ export default function Topbar({ demoMode }) {
 
       {/* Right Floating Status Indicators */}
       <div className="flex items-center space-x-3 text-xs">
-        {/* System Online */}
+        {/* Connection Status */}
         <div className="hidden sm:flex items-center space-x-1.5 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-800 font-mono shadow-inner">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-slate-400">SYSTEM</span>
-          <span className="font-bold text-emerald-400">ONLINE</span>
+          <span className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-500' : connectionLost ? 'bg-red-500' : 'bg-amber-500'}`} />
+          <span className="text-slate-400">STREAM</span>
+          <span className={`font-bold ${wsConnected ? 'text-emerald-400' : connectionLost ? 'text-red-400' : 'text-amber-400'}`}>
+            {wsConnected ? 'ONLINE' : connectionLost ? 'RETRYING' : 'INIT'}
+          </span>
         </div>
 
         {/* Gemini Status */}
@@ -77,21 +76,20 @@ export default function Topbar({ demoMode }) {
           <BrainCircuit className="w-3.5 h-3.5 text-purple-400" />
           <span className="text-slate-400">GEMINI</span>
           <span className={`font-bold ${geminiConnected ? 'text-purple-400' : 'text-amber-400'}`}>
-            {geminiConnected ? 'CONNECTED' : 'DEMO MODE'}
+            {geminiConnected === null ? 'CHECKING' : geminiConnected ? 'CONNECTED' : 'FALLBACK'}
           </span>
         </div>
 
         {/* Critical Threat Badge */}
         <div className="flex items-center space-x-1.5 bg-red-950/60 border border-red-500/40 px-3 py-1.5 rounded-xl font-mono text-red-400 shadow-md">
-          <ShieldAlert className="w-3.5 h-3.5 text-red-400 animate-pulse" />
+          <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
           <span className="font-bold">{criticalCount} Critical</span>
         </div>
 
         {/* Notification Bell */}
         <button className="p-2 hover:bg-slate-800/80 rounded-xl relative text-slate-300 transition-colors border border-slate-800" title="Notifications">
           <Bell className="w-4 h-4" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full animate-ping" />
-          <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
+          {criticalCount > 0 && <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />}
         </button>
 
         {/* User Profile Pill */}

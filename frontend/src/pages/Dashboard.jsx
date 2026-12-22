@@ -167,7 +167,7 @@ export default function Dashboard() {
                 </span>
               </div>
               <p className="text-xs text-slate-400 font-mono mt-0.5">
-                Host: <strong className="text-emerald-300">{endpointStatus?.hostname || 'MOBIN'}</strong> ({endpointStatus?.os_type || 'Windows'} {endpointStatus?.os_release || ''}) • User: <strong className="text-slate-200">{endpointStatus?.username || 'local_user'}</strong> ({endpointStatus?.is_admin ? 'ADMIN' : 'Least-Privilege User'})
+                Host: <strong className="text-emerald-300">{endpointStatus?.hostname || 'local-host'}</strong> ({endpointStatus?.os_type || 'Windows'} {endpointStatus?.os_release || ''}) • User: <strong className="text-slate-200">{endpointStatus?.username || 'local_user'}</strong> ({endpointStatus?.is_admin ? 'ADMIN' : 'Least-Privilege User'})
               </p>
             </div>
           </div>
@@ -206,6 +206,25 @@ export default function Dashboard() {
             <span className="text-cyan-400 font-bold">{endpointStatus?.fim_files_count || 0} Files Monitored</span>
           </div>
         </div>
+
+        {endpointStatus?.collector_status && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mt-3 pt-3 border-t border-slate-800/60 text-[10px] font-mono">
+            {Object.entries(endpointStatus.collector_status).map(([name, info]) => {
+              const st = info?.status || 'UNKNOWN';
+              const tone = st === 'ACTIVE'
+                ? 'text-emerald-300 border-emerald-800/60 bg-emerald-950/30'
+                : st === 'LIMITED_PERMISSIONS' || st === 'DEGRADED'
+                  ? 'text-amber-300 border-amber-800/60 bg-amber-950/30'
+                  : 'text-slate-400 border-slate-800 bg-slate-900/50';
+              return (
+                <div key={name} className={`px-2 py-1.5 rounded border ${tone}`} title={info?.detail || ''}>
+                  <span className="uppercase block text-slate-400 truncate">{name.replace('_', ' ')}</span>
+                  <span className="font-bold">{st}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 6 FLOATING KPI CARDS */}
@@ -376,7 +395,7 @@ export default function Dashboard() {
 
             {/* Incident */}
             <div className="flex flex-col items-center space-y-1 p-3 bg-red-950/60 rounded-xl border border-red-800/60 text-center w-full sm:w-auto">
-              <Target className="w-5 h-5 text-red-400 animate-bounce" />
+              <Target className="w-5 h-5 text-red-400" />
               <span className="font-bold text-red-400 text-[11px]">INC-001</span>
               <span className="text-[10px] text-red-300 font-bold">Critical Incident</span>
             </div>

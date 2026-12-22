@@ -34,6 +34,18 @@ export default function ResolutionCenter({ demoMode }) {
   const [targetFile, setTargetFile] = useState('FIM_WATCH/suspicious_loader.exe');
   const [targetProcess, setTargetProcess] = useState('powershell.exe');
   const [actionReason, setActionReason] = useState('Analyst defensive containment review');
+  const [actionFeedback, setActionFeedback] = useState(null);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const runResponseAction = async (fn, ...args) => {
+    setActionBusy(true);
+    try {
+      const result = await fn(...args);
+      setActionFeedback(result);
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   // Fetch resolution plan from POST /api/incidents/{incident_id}/resolution-plan
   const fetchResolutionPlan = useCallback(async (incident, forceDemo = false) => {
@@ -514,32 +526,47 @@ export default function ResolutionCenter({ demoMode }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono text-xs">
               <button
-                onClick={() => executeDryRun('QUARANTINE_FILE', targetFile.trim(), actionReason.trim() || 'Dry run malware containment', 'DET-005', selectedIncident?.incident_id)}
-                disabled={!targetFile.trim()}
+                onClick={() => runResponseAction(executeDryRun, 'QUARANTINE_FILE', targetFile.trim(), actionReason.trim() || 'Dry run malware containment', 'DET-005', selectedIncident?.incident_id)}
+                disabled={!targetFile.trim() || actionBusy}
                 className="p-3 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-xl text-left space-y-1 transition-all group disabled:opacity-40"
               >
-                <span className="text-amber-400 font-bold block group-hover:text-amber-300">▶ DRY RUN QUARANTINE</span>
-                <span className="text-slate-400 text-[11px] block">Simulate file quarantine without modifying state</span>
+                <span className="text-amber-400 font-bold block group-hover:text-amber-300">DRY RUN QUARANTINE</span>
+                <span className="text-slate-400 text-[11px] block">Default safe simulation — no files moved</span>
               </button>
 
               <button
-                onClick={() => approveAction('QUARANTINE_FILE', targetFile.trim(), actionReason.trim() || 'Analyst approved quarantine', 'DET-005', selectedIncident?.incident_id)}
-                disabled={!targetFile.trim()}
+                onClick={() => runResponseAction(approveAction, 'QUARANTINE_FILE', targetFile.trim(), actionReason.trim() || 'Analyst approved quarantine', 'DET-005', selectedIncident?.incident_id)}
+                disabled={!targetFile.trim() || actionBusy}
                 className="p-3 bg-slate-950 hover:bg-emerald-950/40 border border-emerald-800/60 rounded-xl text-left space-y-1 transition-all group disabled:opacity-40"
               >
-                <span className="text-emerald-400 font-bold block group-hover:text-emerald-300">✓ APPROVE FILE QUARANTINE</span>
-                <span className="text-slate-400 text-[11px] block">Move detected malware to quarantine dir</span>
+                <span className="text-emerald-400 font-bold block group-hover:text-emerald-300">APPROVE FILE QUARANTINE</span>
+                <span className="text-slate-400 text-[11px] block">Operational (FIM_WATCH only, SHA-256 verified)</span>
               </button>
 
               <button
-                onClick={() => rejectAction('TERMINATE_PROCESS', targetProcess.trim(), actionReason.trim() || 'Analyst rejected process termination', 'DET-007', selectedIncident?.incident_id)}
-                disabled={!targetProcess.trim()}
+                onClick={() => runResponseAction(rejectAction, 'TERMINATE_PROCESS', targetProcess.trim(), actionReason.trim() || 'Analyst rejected process termination', 'DET-007', selectedIncident?.incident_id)}
+                disabled={!targetProcess.trim() || actionBusy}
                 className="p-3 bg-slate-950 hover:bg-red-950/40 border border-red-800/60 rounded-xl text-left space-y-1 transition-all group disabled:opacity-40"
               >
-                <span className="text-red-400 font-bold block group-hover:text-red-300">✕ REJECT RESPONSE ACTION</span>
-                <span className="text-slate-400 text-[11px] block">Reject proposed process termination</span>
+                <span className="text-red-400 font-bold block group-hover:text-red-300">REJECT RESPONSE ACTION</span>
+                <span className="text-slate-400 text-[11px] block">Log explicit analyst rejection in audit trail</span>
               </button>
             </div>
+
+            {actionFeedback && (
+              <div className={`p-3 rounded-lg border font-mono text-xs ${
+                actionFeedback.status === 'DRY_RUN_SUCCESS' || actionFeedback.status === 'QUARANTINED' || actionFeedback.status === 'RECOMMENDED'
+                  ? 'bg-emerald-950/40 border-emerald-700/60 text-emerald-300'
+                  : actionFeedback.status === 'REJECTED'
+                    ? 'bg-amber-950/40 border-amber-700/60 text-amber-300'
+                    : 'bg-red-950/40 border-red-700/60 text-red-300'
+              }`}>
+                <strong className="uppercase">{actionFeedback.status}</strong>
+                {actionFeedback.execution_mode ? ` [${actionFeedback.execution_mode}]` : ''}
+                {': '}
+                {actionFeedback.message || actionFeedback.expected_impact || actionFeedback.error || actionFeedback.reason || 'Recorded in audit trail.'}
+              </div>
+            )}
 
             {/* AUDIT LOG TABLE */}
             <div className="pt-3 border-t border-slate-800 space-y-2">

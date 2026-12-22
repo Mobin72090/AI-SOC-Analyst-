@@ -9,6 +9,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 from backend.config import DB_FILE_PATH
+from backend.core.privacy import redact_event, redact_text
 
 class SecurityDatabase:
     def __init__(self, db_path: Optional[str] = None):
@@ -21,6 +22,8 @@ class SecurityDatabase:
         conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA foreign_keys=ON;")
         return conn
 
     def init_db(self):
@@ -108,7 +111,8 @@ class SecurityDatabase:
             conn.commit()
 
     def save_event(self, event: Dict[str, Any]) -> bool:
-        """Insert or ignore normalized security event into database."""
+        """Insert or ignore normalized, privacy-redacted security event into database."""
+        safe_event = redact_event(event)
         try:
             with self._get_connection() as conn:
                 conn.execute("""
@@ -119,25 +123,25 @@ class SecurityDatabase:
                     ingestion_time, is_real, is_simulated
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """, (
-                    event["id"],
-                    event["timestamp"],
-                    event["event_type"],
-                    event["source"],
-                    event["severity"],
-                    event.get("hostname"),
-                    event.get("username"),
-                    event.get("source_ip"),
-                    event.get("destination_ip"),
-                    event.get("source_port"),
-                    event.get("destination_port"),
-                    event.get("process_name"),
-                    event.get("process_id"),
-                    event.get("file_path"),
-                    event.get("description"),
-                    json.dumps(event.get("evidence", [])),
-                    event.get("ingestion_time", datetime.now(timezone.utc).isoformat()),
-                    1 if event.get("is_real") else 0,
-                    1 if event.get("is_simulated") else 0
+                    safe_event["id"],
+                    safe_event["timestamp"],
+                    safe_event["event_type"],
+                    safe_event["source"],
+                    safe_event["severity"],
+                    safe_event.get("hostname"),
+                    safe_event.get("username"),
+                    safe_event.get("source_ip"),
+                    safe_event.get("destination_ip"),
+                    safe_event.get("source_port"),
+                    safe_event.get("destination_port"),
+                    safe_event.get("process_name"),
+                    safe_event.get("process_id"),
+                    safe_event.get("file_path"),
+                    safe_event.get("description"),
+                    json.dumps(safe_event.get("evidence", [])),
+                    safe_event.get("ingestion_time", datetime.now(timezone.utc).isoformat()),
+                    1 if safe_event.get("is_real") else 0,
+                    1 if safe_event.get("is_simulated") else 0
                 ))
                 conn.commit()
                 return True
@@ -215,7 +219,8 @@ class SecurityDatabase:
             return {"total_events": 0, "real_events": 0, "simulated_events": 0, "critical_events": 0, "high_events": 0}
 
     def save_incident(self, incident: Dict[str, Any]) -> bool:
-        """Insert or replace correlated incident."""
+        """Insert or replace correlated incident (redacted)."""
+        safe_incident = redact_event(incident)
         now_iso = datetime.now(timezone.utc).isoformat()
         try:
             with self._get_connection() as conn:
@@ -227,28 +232,28 @@ class SecurityDatabase:
                     created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """, (
-                    incident["incident_id"],
-                    incident["title"],
-                    incident["severity"],
-                    incident.get("risk_score", 50),
-                    incident.get("confidence", 80),
-                    incident.get("attack_pattern", "Security Anomaly"),
-                    incident.get("summary", ""),
-                    json.dumps(incident.get("key_evidence", [])),
-                    incident.get("recommended_priority", "Medium"),
-                    incident.get("status", "Open"),
-                    json.dumps(incident.get("affected_assets", [])),
-                    json.dumps(incident.get("affected_users", [])),
-                    1 if incident.get("is_real") else 0,
-                    1 if incident.get("is_simulated") else 0,
-                    incident.get("created_at", now_iso),
+                    safe_incident["incident_id"],
+                    safe_incident["title"],
+                    safe_incident["severity"],
+                    safe_incident.get("risk_score", 50),
+                    safe_incident.get("confidence", 80),
+                    safe_incident.get("attack_pattern", "Security Anomaly"),
+                    safe_incident.get("summary", ""),
+                    json.dumps(safe_incident.get("key_evidence", [])),
+                    safe_incident.get("recommended_priority", "Medium"),
+                    safe_incident.get("status", "Open"),
+                    json.dumps(safe_incident.get("affected_assets", [])),
+                    json.dumps(safe_incident.get("affected_users", [])),
+                    1 if safe_incident.get("is_real") else 0,
+                    1 if safe_incident.get("is_simulated") else 0,
+                    safe_incident.get("created_at", now_iso),
                     now_iso
                 ))
                 
                 # Link incident event IDs
-                for eid in incident.get("alert_ids", []):
+                for eid in safe_incident.get("alert_ids", []):
                     conn.execute("INSERT OR IGNORE INTO incident_events (incident_id, event_id) VALUES (?, ?);",
-                                 (incident["incident_id"], eid))
+                                 (safe_incident["incident_id"], eid))
                 conn.commit()
                 return True
         except Exception as e:
@@ -288,21 +293,24 @@ class SecurityDatabase:
         incident_id: Optional[str] = None,
         error: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Record defensive response action in audit_logs table."""
+        """Record defensive response action in audit_logs table (redacted)."""
         audit_id = f"AUD-{int(datetime.now(timezone.utc).timestamp()*1000)%1000000:06d}"
         timestamp = datetime.now(timezone.utc).isoformat()
+        safe_target = redact_text(str(target or ""))
+        safe_reason = redact_text(str(reason or ""))
+        safe_error = redact_text(str(error)) if error is not None else None
         
         audit_entry = {
             "id": audit_id,
             "timestamp": timestamp,
             "action": action,
-            "target": target,
-            "reason": reason,
+            "target": safe_target,
+            "reason": safe_reason,
             "detection_id": detection_id,
             "incident_id": incident_id,
             "analyst_approval": analyst_approval,
             "result": result,
-            "error": error
+            "error": safe_error
         }
 
         try:
@@ -310,7 +318,7 @@ class SecurityDatabase:
                 conn.execute("""
                 INSERT INTO audit_logs (id, timestamp, action, target, reason, detection_id, incident_id, analyst_approval, result, error)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-                """, (audit_id, timestamp, action, target, reason, detection_id, incident_id, analyst_approval, result, error))
+                """, (audit_id, timestamp, action, safe_target, safe_reason, detection_id, incident_id, analyst_approval, result, safe_error))
                 conn.commit()
         except Exception as e:
             print(f"[SecurityDatabase] Log audit action error: {e}")

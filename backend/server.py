@@ -582,7 +582,8 @@ def approve_response_action(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=400, detail="Missing required parameters: action, target")
     res = response_engine.execute_action(
         action=action, target=target, reason=reason, analyst_approval="APPROVED",
-        detection_id=payload.get("detection_id"), incident_id=payload.get("incident_id")
+        detection_id=payload.get("detection_id"), incident_id=payload.get("incident_id"),
+        initiated_by=payload.get("initiated_by", "ANALYST")
     )
     return res
 
@@ -595,7 +596,8 @@ def reject_response_action(payload: Dict[str, Any] = Body(...)):
         raise HTTPException(status_code=400, detail="Missing required parameters: action, target")
     res = response_engine.execute_action(
         action=action, target=target, reason=reason, analyst_approval="REJECTED",
-        detection_id=payload.get("detection_id"), incident_id=payload.get("incident_id")
+        detection_id=payload.get("detection_id"), incident_id=payload.get("incident_id"),
+        initiated_by=payload.get("initiated_by", "ANALYST")
     )
     return res
 
@@ -730,7 +732,8 @@ def correlate_incidents(demo: bool = Query(False)):
             for inc in CORRELATED_INCIDENTS_CACHE:
                 database.save_incident(inc)
             return {"incidents": CORRELATED_INCIDENTS_CACHE, "is_demo": False}
-    incidents = get_incidents_data()
+    deterministic = incident_correlator.correlate_deterministic(get_all_alerts())
+    incidents = deterministic or get_incidents_data()
     return {"incidents": incidents, "is_demo": True}
 
 @app.post("/api/incidents/{incident_id}/investigate")

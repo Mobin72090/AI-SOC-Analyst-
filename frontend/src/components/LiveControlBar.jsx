@@ -3,7 +3,7 @@ import { useLiveTelemetry } from '../context/useLiveTelemetry';
 import { Play, Pause, RotateCcw } from 'lucide-react';
 
 export default function LiveControlBar() {
-  const { liveState, mode, setOperatingMode, startLive, pauseLive, resetLive } = useLiveTelemetry();
+  const { liveState, mode, setOperatingMode, startLive, pauseLive, resetLive, wsConnected, connectionLost } = useLiveTelemetry();
 
   const isRunning = liveState.running;
   const isPaused = liveState.paused;
@@ -18,7 +18,16 @@ export default function LiveControlBar() {
           <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border uppercase ${
             isRealMode ? 'bg-emerald-950 text-emerald-300 border-emerald-700/60' : 'bg-amber-950 text-amber-300 border-amber-700/60'
           }`}>
-            {isRealMode ? '🟢 REAL LOCAL ENDPOINT MONITORING' : '🟡 SIMULATED ATTACK TELEMETRY'}
+            {isRealMode ? 'REAL LOCAL ENDPOINT MONITORING' : 'SIMULATED ATTACK TELEMETRY'}
+          </span>
+          <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border uppercase ${
+            wsConnected
+              ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50'
+              : connectionLost
+                ? 'bg-red-950/70 text-red-300 border-red-700/50'
+                : 'bg-slate-900 text-slate-400 border-slate-700'
+          }`}>
+            {wsConnected ? 'WS CONNECTED' : connectionLost ? 'WS RECONNECTING' : 'WS CONNECTING'}
           </span>
         </div>
 
@@ -51,8 +60,7 @@ export default function LiveControlBar() {
         {/* Live Indicator */}
         <div className="flex items-center space-x-3">
           <div className="relative flex items-center justify-center">
-            <span className={`w-3.5 h-3.5 rounded-full ${isRealMode ? 'bg-emerald-400 animate-pulse' : (isRunning && !isPaused ? 'bg-amber-400 animate-ping' : 'bg-slate-600')}`} />
-            <span className={`w-2.5 h-2.5 rounded-full absolute ${isRealMode ? 'bg-emerald-400' : (isRunning && !isPaused ? 'bg-amber-400' : 'bg-slate-500')}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${isRealMode ? 'bg-emerald-400' : (isRunning && !isPaused ? 'bg-amber-400' : 'bg-slate-500')}`} />
           </div>
 
           <div>
